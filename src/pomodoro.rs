@@ -44,6 +44,7 @@ impl Pomodoro {
     }
 
     fn tick(&mut self) -> bool {
+
         match self.state {
             PomodoroState::Idle => false,
             _ => {
@@ -68,6 +69,16 @@ impl Pomodoro {
     }
 
     fn switch_state(&mut self) {
+        let is_until_last_cycle = if let Some((until, _)) = self.config.until && self.cycle_count == self.config.cycles {
+            if Local::now() >= until {
+                self.state = PomodoroState::Idle;
+                return;
+            }
+            true
+        } else {
+            false
+        };
+
         match self.state {
             PomodoroState::Idle | PomodoroState::ShortBreak => {
                 if self.state == PomodoroState::Idle {
@@ -115,17 +126,16 @@ impl Pomodoro {
             }
         }
 
-        self.update_remaining_seconds();
+        self.update_remaining_seconds(is_until_last_cycle);
     }
 
-    fn update_remaining_seconds(&mut self) {
+    fn update_remaining_seconds(&mut self, is_until_last_cycle: bool) {
         match self.state {
             PomodoroState::Idle => (),
             _ => {
-                if let Some((until, _)) = self.config.until
-                    && self.cycle_count == self.config.cycles
-                {
+                if is_until_last_cycle {
                     let now = Local::now();
+                    let (until, _) = self.config.until.unwrap();
                     let diff = (until - now).num_seconds().max(0) as u32; // if until < now, diff get 0 instead of negative
                     self.remaining_seconds =
                         diff.min(self.config.get_state_duration(&self.state) * 60);
@@ -232,15 +242,15 @@ mod tests {
         let mut pomodoro = test_pomodoro(test_config());
         pomodoro.state = PomodoroState::Working;
 
-        pomodoro.update_remaining_seconds();
+        pomodoro.update_remaining_seconds(false);
         assert_eq!(pomodoro.remaining_seconds, 25 * 60); // 25 mins
 
         pomodoro.state = PomodoroState::ShortBreak;
-        pomodoro.update_remaining_seconds();
+        pomodoro.update_remaining_seconds(false);
         assert_eq!(pomodoro.remaining_seconds, 5 * 60); // 5 mins
 
         pomodoro.state = PomodoroState::LongBreak;
-        pomodoro.update_remaining_seconds();
+        pomodoro.update_remaining_seconds(false);
         assert_eq!(pomodoro.remaining_seconds, 15 * 60); // 15 mins
     }
 
@@ -255,7 +265,7 @@ mod tests {
         pomodoro.state = PomodoroState::Working;
         pomodoro.cycle_count = config.cycles; // Trigger until logic
 
-        pomodoro.update_remaining_seconds();
+        pomodoro.update_remaining_seconds(true);
         // Should use min(10 mins, 25 mins) = 10 mins
         assert!(pomodoro.remaining_seconds <= 10 * 60);
     }
